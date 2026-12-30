@@ -20,7 +20,7 @@ import axios from 'axios';
 import { useRouter } from 'next/dist/client/router';
 import Image from 'next/image';
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { useIntl } from 'react-intl';
+import { useIntl, type MessageDescriptor } from 'react-intl';
 import { CSSTransition, SwitchTransition } from 'react-transition-group';
 import useSWR from 'swr';
 
@@ -31,6 +31,10 @@ const messages = defineMessages('components.Login', {
   signinwithjellyfin: 'Use your {mediaServerName} account',
   signinwithoverseerr: 'Use your {applicationTitle} account',
   orsigninwith: 'Or sign in with',
+  discordcancelled: 'Discord sign-in was cancelled.',
+  discorddenied:
+    'Access denied. Sign in to {mediaServerName} with Discord first, or contact your server administrator.',
+  discordfailed: 'Unable to sign in with Discord. Please try again.',
 });
 
 const Login = () => {
@@ -70,41 +74,50 @@ const Login = () => {
     }
   }, [authToken, revalidate]);
 
-  // Handles the Discord OAuth2 callback — detects `?code=...&state=discord` in the URL
+  // Handles the return from Discord, which adds either `code` and `state` or
+  // `error` to the URL. They are removed right away since a code only works once.
+  const discordCallbackHandled = useRef(false);
   useEffect(() => {
-    const { code, state } = router.query;
+    const { code, state, error: callbackError } = router.query;
 
-    if (code && state === 'discord') {
-      const loginWithDiscord = async () => {
-        setProcessing(true);
-        try {
-          const res = await fetch('/api/v1/auth/discord', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code }),
-          });
-
-          if (!res.ok) {
-            const errorData = await res.json().catch(() => ({}));
-            throw new Error(errorData?.message ?? res.statusText);
-          }
-
-          const data = await res.json();
-          if (data?.id) {
-            revalidate();
-          }
-        } catch (e) {
-          addToast(e.message ?? 'Unable to authenticate with Discord.', {
-            autoDismiss: true,
-            appearance: 'error',
-          });
-          setProcessing(false);
-        }
-      };
-
-      loginWithDiscord();
+    if (discordCallbackHandled.current || !((code && state) || callbackError)) {
+      return;
     }
-  }, [router.query, revalidate, addToast]);
+    discordCallbackHandled.current = true;
+    router.replace('/login', undefined, { shallow: true });
+
+    const showError = (message: MessageDescriptor) =>
+      addToast(intl.formatMessage(message, { mediaServerName: 'Jellyfin' }), {
+        autoDismiss: true,
+        appearance: 'error',
+      });
+
+    if (callbackError) {
+      showError(
+        callbackError === 'access_denied'
+          ? messages.discordcancelled
+          : messages.discordfailed
+      );
+      return;
+    }
+
+    const loginWithDiscord = async () => {
+      setProcessing(true);
+      try {
+        await axios.post('/api/v1/auth/discord', { code, state });
+        await revalidate();
+      } catch (e) {
+        showError(
+          e.response?.status === 403
+            ? messages.discorddenied
+            : messages.discordfailed
+        );
+        setProcessing(false);
+      }
+    };
+
+    loginWithDiscord();
+  }, [router, revalidate, addToast, intl]);
 
   // Effect that is triggered whenever `useUser`'s user changes. If we get a new
   // valid user, we redirect the user to the home page as the login was successful.
@@ -186,7 +199,8 @@ const Login = () => {
           </Button>
         ))
       )),
-    ...(settings.currentSettings.mediaServerLogin &&
+    ...(settings.currentSettings.mediaServerType === MediaServerType.JELLYFIN &&
+    settings.currentSettings.mediaServerLogin &&
     settings.currentSettings.enableDiscordAuth
       ? [
           <Button
@@ -195,7 +209,11 @@ const Login = () => {
             className="flex-1 bg-transparent"
             disabled={isProcessing}
             onClick={() => {
-              window.location.href = '/api/v1/auth/discord/login';
+              // Start on the application URL, which is where Discord returns to
+              const baseUrl =
+                settings.currentSettings.applicationUrl?.replace(/\/+$/, '') ??
+                '';
+              window.location.assign(`${baseUrl}/api/v1/auth/discord/login`);
             }}
           >
             <DiscordLogo />

@@ -658,45 +658,41 @@ const SettingsJellyfin: React.FC<SettingsJellyfinProps> = ({
                     )}
                 </div>
               </div>
-              {!isSetupSettings && (
-                <>
-                  <div className="mb-6 mt-10">
-                    <h3 className="heading">
-                      {intl.formatMessage(
-                        messages.discordAuthHeading,
-                        mediaServerFormatValues
-                      )}
-                    </h3>
-                    <p className="description">
-                      {intl.formatMessage(
-                        messages.discordAuthDescription,
-                        mediaServerFormatValues
-                      )}
-                    </p>
-                  </div>
-                  <div className="form-row">
-                    <label
-                      htmlFor="enableDiscordAuth"
-                      className="checkbox-label"
-                    >
-                      {intl.formatMessage(messages.enableDiscordAuth)}
-                    </label>
-                    <div className="form-input-area">
-                      <Field
-                        type="checkbox"
-                        id="enableDiscordAuth"
-                        name="enableDiscordAuth"
-                        onChange={() => {
-                          setFieldValue(
-                            'enableDiscordAuth',
-                            !values.enableDiscordAuth
-                          );
-                        }}
-                      />
+              {!isSetupSettings &&
+                settings.currentSettings.mediaServerType ===
+                  MediaServerType.JELLYFIN && (
+                  <>
+                    <div className="mb-6 mt-10">
+                      <h3 className="heading">
+                        {intl.formatMessage(messages.discordAuthHeading)}
+                      </h3>
+                      <p className="description">
+                        {intl.formatMessage(messages.discordAuthDescription)}
+                      </p>
                     </div>
-                  </div>
-                </>
-              )}
+                    <div className="form-row">
+                      <label
+                        htmlFor="enableDiscordAuth"
+                        className="checkbox-label"
+                      >
+                        {intl.formatMessage(messages.enableDiscordAuth)}
+                      </label>
+                      <div className="form-input-area">
+                        <Field
+                          type="checkbox"
+                          id="enableDiscordAuth"
+                          name="enableDiscordAuth"
+                          onChange={() => {
+                            setFieldValue(
+                              'enableDiscordAuth',
+                              !values.enableDiscordAuth
+                            );
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               <div
                 className={`actions ${isSetupSettings ? 'mt-0 border-0' : ''}`}
               >

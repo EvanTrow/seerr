@@ -539,6 +539,9 @@ components:
         serverID:
           type: string
           readOnly: true
+        enableDiscordAuth:
+          type: boolean
+          example: false
     MetadataSettings:
       type: object
       properties:
@@ -4239,15 +4242,13 @@ paths:
         - auth
       responses:
         '302':
-          description: Redirect to Discord OAuth2 authorization URL
+          description: Redirect to Discord, or back to the login page with an `error` if the plugin is not configured or Jellyfin is unreachable
         '403':
           description: Discord sign-in is disabled
-        '500':
-          description: Discord plugin is not configured or Jellyfin is unreachable
   /auth/discord:
     post:
       summary: Sign in using Discord OAuth2
-      description: Exchanges a Discord authorization code for an access token, looks up the matching Jellyfin user by Discord username, and creates a session.
+      description: Exchanges a Discord authorization code for an access token, looks up the Jellyfin user linked to the Discord user ID, and creates a session. Must come from the browser that started at `/auth/discord/login`.
       security: []
       tags:
         - auth
@@ -4260,8 +4261,11 @@ paths:
               properties:
                 code:
                   type: string
+                state:
+                  type: string
               required:
                 - code
+                - state
       responses:
         '200':
           description: OK
@@ -4270,7 +4274,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/User'
         '400':
-          description: Authorization code required
+          description: Missing code, or invalid or expired state
         '403':
           description: Access denied
         '500':
