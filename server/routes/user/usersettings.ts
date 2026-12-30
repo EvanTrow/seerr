@@ -14,6 +14,7 @@ import { Permission } from '@server/lib/permissions';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { isAuthenticated } from '@server/middleware/auth';
+import { quickConnectSecret } from '@server/routes/auth';
 import { ApiError } from '@server/types/error';
 import { getHostname } from '@server/utils/getHostname';
 import {
@@ -23,7 +24,7 @@ import {
 import { Router } from 'express';
 import net from 'net';
 import { Not } from 'typeorm';
-import { canMakePermissionsChange } from '.';
+import { canMakePermissionsChange, canModifyUser } from '.';
 
 const userSettingsRoutes = Router({ mergeParams: true });
 
@@ -87,6 +88,13 @@ userSettingsRoutes.post<
 
     // "Owner" user settings cannot be modified by other users
     if (user.id === 1 && req.user?.id !== 1) {
+      return next({
+        status: 403,
+        message: "You do not have permission to modify this user's settings.",
+      });
+    }
+
+    if (!canModifyUser(user, req.user)) {
       return next({
         status: 403,
         message: "You do not have permission to modify this user's settings.",
@@ -241,7 +249,7 @@ userSettingsRoutes.post<
 
     // If the user has a password, we need to check the currentPassword is correct
     if (
-      user.password &&
+      userWithPassword.password &&
       (!req.body.currentPassword ||
         !(await userWithPassword.passwordMatch(req.body.currentPassword)))
     ) {
@@ -337,6 +345,12 @@ userSettingsRoutes.delete<{ id: string }>(
         return res.status(400).json({
           message:
             'Cannot unlink media server accounts for the primary administrator.',
+        });
+      }
+
+      if (!canModifyUser(user, req.user)) {
+        return res.status(403).json({
+          message: "You do not have permission to modify this user's settings.",
         });
       }
 
@@ -494,6 +508,12 @@ userSettingsRoutes.delete<{ id: string }>(
         });
       }
 
+      if (!canModifyUser(user, req.user)) {
+        return res.status(403).json({
+          message: "You do not have permission to modify this user's settings.",
+        });
+      }
+
       if (!user.email || !user.password) {
         return res.status(400).json({
           message: 'User does not have a local email or password set.',
@@ -510,6 +530,81 @@ userSettingsRoutes.delete<{ id: string }>(
       return res.status(204).send();
     } catch (e) {
       return res.status(500).json({ message: e.message });
+    }
+  }
+);
+
+userSettingsRoutes.post<{ secret: string }>(
+  '/linked-accounts/jellyfin/quickconnect',
+  isOwnProfile(),
+  async (req, res) => {
+    const settings = getSettings();
+    const userRepository = getRepository(User);
+
+    if (!req.user) {
+      return res.status(401).json({ code: ApiErrorCode.Unauthorized });
+    }
+
+    const result = quickConnectSecret.safeParse(req.body);
+    if (!result.success) {
+      return res.status(400).json({ message: 'Invalid secret format' });
+    }
+
+    const { secret } = result.data;
+
+    if (
+      settings.main.mediaServerType !== MediaServerType.JELLYFIN &&
+      settings.main.mediaServerType !== MediaServerType.EMBY
+    ) {
+      return res
+        .status(500)
+        .json({ message: 'Jellyfin/Emby login is disabled' });
+    }
+
+    if (settings.main.mediaServerType !== MediaServerType.JELLYFIN) {
+      return res
+        .status(403)
+        .json({ message: 'Quick Connect is only supported by Jellyfin.' });
+    }
+
+    const hostname = getHostname();
+    const jellyfinServer = new JellyfinAPI(hostname);
+
+    try {
+      const account = await jellyfinServer.authenticateQuickConnect(secret);
+
+      if (
+        await userRepository.exist({
+          where: { jellyfinUserId: account.User.Id },
+        })
+      ) {
+        return res.status(422).json({
+          message: 'The specified account is already linked to a Seerr user',
+        });
+      }
+
+      const user = req.user;
+      const deviceId = Buffer.from(
+        user.id === 1 ? 'BOT_seerr' : `BOT_seerr_${user.username ?? ''}`
+      ).toString('base64');
+
+      user.userType = UserType.JELLYFIN;
+      user.jellyfinUserId = account.User.Id;
+      user.jellyfinUsername = account.User.Name;
+      user.jellyfinAuthToken = account.AccessToken;
+      user.jellyfinDeviceId = deviceId;
+      await userRepository.save(user);
+
+      return res.status(204).send();
+    } catch (e) {
+      logger.error('Failed to link account with Quick Connect.', {
+        label: 'API',
+        ip: req.ip,
+        error: e,
+      });
+
+      const status = e instanceof ApiError ? e.statusCode : 500;
+      return res.status(status).send();
     }
   }
 );
@@ -575,6 +670,13 @@ userSettingsRoutes.post<{ id: string }, UserSettingsNotificationsResponse>(
 
       // "Owner" user settings cannot be modified by other users
       if (user.id === 1 && req.user?.id !== 1) {
+        return next({
+          status: 403,
+          message: "You do not have permission to modify this user's settings.",
+        });
+      }
+
+      if (!canModifyUser(user, req.user)) {
         return next({
           status: 403,
           message: "You do not have permission to modify this user's settings.",
@@ -679,6 +781,13 @@ userSettingsRoutes.post<
 
       // "Owner" user permissions cannot be modified, and users cannot set their own permissions
       if (user.id === 1 || req.user?.id === user.id) {
+        return next({
+          status: 403,
+          message: 'You do not have permission to modify this user',
+        });
+      }
+
+      if (!canModifyUser(user, req.user)) {
         return next({
           status: 403,
           message: 'You do not have permission to modify this user',
