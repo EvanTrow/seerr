@@ -274,6 +274,48 @@ describe('POST /auth/discord', () => {
     assert.strictEqual(res.body.username, 'Server Nickname');
   });
 
+  describe('admin rights', () => {
+    const signInWith = async (IsAdministrator: boolean) => {
+      getUserMock.mock.mockImplementation(async () => ({
+        ...defaultJellyfinUser(),
+        Policy: { IsAdministrator, IsDisabled: false },
+      }));
+      const res = await signIn();
+      assert.strictEqual(res.status, 200);
+      return res.body.permissions;
+    };
+
+    beforeEach(() => {
+      getSettings().main.defaultPermissions = Permission.REQUEST;
+    });
+
+    it('are granted to Jellyfin admins', async () => {
+      await createLinkedUser();
+      assert.strictEqual(await signInWith(true), Permission.ADMIN);
+    });
+
+    it('are removed when the user is no longer a Jellyfin admin', async () => {
+      await createLinkedUser({
+        permissions: Permission.ADMIN | Permission.MANAGE_USERS,
+      });
+      assert.strictEqual(await signInWith(false), Permission.REQUEST);
+    });
+
+    it('are never removed from the owner', async () => {
+      await getRepository(User).update(1, {
+        jellyfinUserId: JELLYFIN_USER_ID,
+        permissions: Permission.ADMIN,
+      });
+      assert.strictEqual(await signInWith(false), Permission.ADMIN);
+    });
+
+    it('do not affect other permissions of regular users', async () => {
+      const permissions = Permission.REQUEST | Permission.MANAGE_ISSUES;
+      await createLinkedUser({ permissions });
+      assert.strictEqual(await signInWith(false), permissions);
+    });
+  });
+
   it('returns 403 for unlinked, disabled and unimported users', async () => {
     getSettings().main.newPlexLogin = false;
     assert.strictEqual((await signIn()).status, 403);

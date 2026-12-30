@@ -308,11 +308,19 @@ discordAuthRoutes.post('/', async (req, res, next) => {
       });
     }
 
+    // Admin rights follow Jellyfin, except for the owner who always keeps them
+    const isJellyfinAdmin = jellyfinUser.Policy.IsAdministrator;
     if (
-      jellyfinUser.Policy.IsAdministrator &&
-      !user.hasPermission(Permission.ADMIN)
+      user.id !== 1 &&
+      isJellyfinAdmin !== user.hasPermission(Permission.ADMIN)
     ) {
-      user.permissions = Permission.ADMIN;
+      user.permissions = isJellyfinAdmin
+        ? Permission.ADMIN
+        : settings.main.defaultPermissions;
+      logger.info(
+        `Discord sign-in: ${isJellyfinAdmin ? 'granted' : 'removed'} admin rights to match Jellyfin`,
+        { label: 'Auth', userId: user.id, ...jellyfinDetails }
+      );
     }
 
     // Sync display name and avatar from Discord on every login
