@@ -8,6 +8,7 @@ import { getRepository } from '@server/datasource';
 import { User } from '@server/entity/User';
 import { Permission } from '@server/lib/permissions';
 import { getSettings } from '@server/lib/settings';
+import logger from '@server/logger';
 import { checkUser } from '@server/middleware/auth';
 import { setupTestDb } from '@server/test/db';
 import cookieParser from 'cookie-parser';
@@ -219,8 +220,14 @@ describe('POST /auth/discord', () => {
   it('signs in a linked user and sets the session', async () => {
     const user = await createLinkedUser();
     const agent = request.agent(app);
+    const infoMock = mock.method(logger, 'info');
     const res = await signIn(agent);
+    infoMock.mock.restore();
     assert.strictEqual(res.status, 200);
+    const logged = infoMock.mock.calls
+      .map((call) => call.arguments as unknown[])
+      .find(([message]) => message === 'Successful Discord sign-in');
+    assert.strictEqual((logged?.[1] as { userId: number }).userId, user.id);
     assert.ok(!('password' in res.body));
 
     const me = await agent.get('/auth/me');

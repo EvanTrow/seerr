@@ -332,6 +332,14 @@ discordAuthRoutes.post('/', async (req, res, next) => {
       req.session.userId = user.id;
     }
 
+    logger.info('Successful Discord sign-in', {
+      label: 'Auth',
+      ip: req.ip,
+      userId: user.id,
+      discordId,
+      ...jellyfinDetails,
+    });
+
     return res.status(200).json(user.filter() ?? {});
   } catch (e) {
     logger.error('Something went wrong authenticating with Discord', {
